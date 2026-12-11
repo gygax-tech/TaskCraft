@@ -1,0 +1,68 @@
+# End-to-end tests in containers: a fresh Postgres, the app built from this checkout, and Playwright.
+# Run it with ../scripts/e2e-docker.sh (or: docker compose -f e2e/docker-compose.yml up --build --abort-on-container-exit --exit-code-from runner).
+#
+# The app shares the runner's network namespace: the tests' mail sink listens on 127.0.0.1 only,
+# so the app reaches it (and the tests reach the app) over localhost.
+name: taskcraft-e2e
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: taskcraft
+      POSTGRES_PASSWORD: taskcraft
+      POSTGRES_DB: taskcraft_e2e
+    # nothing to keep: every run starts on an empty database
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskcraft -d taskcraft_e2e"]
+      interval: 2s
+      retries: 30
+
+  app:
+    build:
+      context: ..
+    network_mode: "service:runner"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TASKCRAFT_DATABASE_URL: postgres://taskcraft:taskcraft@db:5432/taskcraft_e2e
+      TASKCRAFT_BIND: 127.0.0.1:8788
+      TASKCRAFT_BASE_URL: http://127.0.0.1:8788
+      TASKCRAFT_SMTP_URL: smtp://127.0.0.1:8796
+      TASKCRAFT_MAIL_FROM: TaskCraft <tasks@example.com>
+      RUST_LOG: warn
+
+  runner:
+    # keep in step with @playwright/test in package.json
+    image: mcr.microsoft.com/playwright:v1.65.0-noble
+    working_dir: /work/e2e
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CI: "1"
+      E2E_BASE_URL: http://127.0.0.1:8788
+      E2E_ARGS: ${E2E_ARGS:-}
+    volumes:
+      - ./:/work/e2e
+      # Linux dependencies stay out of the checkout
+      - node_modules:/work/e2e/node_modules
+    # wait for the app (it starts beside this container), then run the suite
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        npm ci --no-audit --no-fund
+        for i in $$(seq 1 120); do
+          curl -fs http://127.0.0.1:8788/api/health >/dev/null && break
+          [ "$$i" = 120 ] && { echo "the app did not come up" >&2; exit 1; }
+          sleep 1
+        done
+        exec npx playwright test $$E2E_ARGS
+
+volumes:
+  node_modules:
