@@ -6,6 +6,10 @@ All notable changes. Versions follow [Semantic Versioning](https://semver.org/);
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+- **Fix**: opening or reloading an asset's page (`/assets/<tag>`) gave a blank "not found" instead
+  of the asset.
 - **Pictures and files in texts**: paste a screenshot or drop files into a description or comment
   while writing it; they're attached to the issue and put in where the cursor is — pictures
   shown inline (click to open them full size), other files as links. In the *Create issue*
