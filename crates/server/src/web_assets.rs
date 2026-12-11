@@ -58,12 +58,18 @@ async fn disk_cache_headers(req: Request, next: Next) -> Response {
     res
 }
 
+/// A file of the build (`assets/index-DzalhLSO.js`), as opposed to an app route that happens to
+/// live under `/assets/` (`/assets/LT-0001`, one asset of the inventory): the files have an extension.
+fn is_build_file(path: &str) -> bool {
+    path.strip_prefix("assets/").is_some_and(|rest| rest.rsplit('/').next().is_some_and(|name| name.contains('.')))
+}
+
 async fn embedded(req: Request) -> Response {
     let path = req.uri().path().trim_start_matches('/');
     let (file, path) = match Embedded::get(path).filter(|_| !path.is_empty()) {
         Some(f) => (f, path),
         // a missing hashed asset is a 404, not the app (a stale tab after an upgrade)
-        None if path.starts_with("assets/") => return StatusCode::NOT_FOUND.into_response(),
+        None if is_build_file(path) => return StatusCode::NOT_FOUND.into_response(),
         // client-side routes (/projects/…, /issues/…) get the app
         None => match Embedded::get("index.html") {
             Some(f) => (f, "index.html"),
@@ -85,6 +91,15 @@ async fn embedded(req: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asset_pages_are_routes_not_build_files() {
+        assert!(is_build_file("assets/index-DzalhLSO.js"));
+        assert!(is_build_file("assets/Assets-B9zDXJEC.css"));
+        assert!(!is_build_file("assets/LT-0001"));
+        assert!(!is_build_file("assets"));
+        assert!(!is_build_file("projects/WEB/board"));
+    }
 
     #[test]
     fn hashed_assets_are_immutable_the_rest_revalidates() {
