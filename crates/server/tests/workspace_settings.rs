@@ -3,6 +3,34 @@
 
 mod common;
 
+#[tokio::test]
+async fn workspace_admins_can_restrict_project_creation_and_cloning() {
+    let app = spawn().await;
+    let owner = app.setup(false).await;
+    let (member, _) = app.user(&owner, "Mia", "mia@example.com", "member").await;
+    let (admin, _) = app.user(&owner, "Ada", "ada@example.com", "admin").await;
+    let (guest, _) = app.user(&owner, "Guest", "guest@example.com", "guest").await;
+    let setting = |value| json!({"adminOnlyProjectCreation": value});
+    let project = |key| json!({"key": key, "name": key});
+
+    assert_eq!(get(&member, app.url("/me")).await["canCreateProjects"], true);
+    assert_eq!(get(&guest, app.url("/me")).await["canCreateProjects"], false);
+    assert_eq!(send(&member, Method::POST, app.url("/projects"), project("SOURCE")).await.0, 201);
+    assert_eq!(send(&member, Method::POST, app.url("/projects/SOURCE/clone"), project("COPY")).await.0, 201);
+    assert_eq!(send(&guest, Method::POST, app.url("/projects"), project("GUEST")).await.0, 403);
+    assert_eq!(send(&member, Method::PUT, app.url("/admin/workspace"), setting(true)).await.0, 403);
+    assert_eq!(send(&owner, Method::PUT, app.url("/admin/workspace"), json!({"adminOnlyProjectCreation": "yes"})).await.0, 400);
+    assert_eq!(send(&admin, Method::PUT, app.url("/admin/workspace"), setting(true)).await.0, 204);
+    assert_eq!(get(&member, app.url("/me")).await["canCreateProjects"], false);
+    assert_eq!(get(&admin, app.url("/me")).await["canCreateProjects"], true);
+    assert_eq!(send(&member, Method::POST, app.url("/projects"), project("NEW")).await.0, 403);
+    assert_eq!(send(&member, Method::POST, app.url("/projects/SOURCE/clone"), project("CLONE")).await.0, 403);
+    assert_eq!(send(&admin, Method::POST, app.url("/projects"), project("NEW")).await.0, 201);
+    assert_eq!(send(&admin, Method::POST, app.url("/projects/NEW/clone"), project("CLONE")).await.0, 201);
+    assert_eq!(send(&owner, Method::PUT, app.url("/admin/workspace"), setting(false)).await.0, 204);
+    assert_eq!(send(&member, Method::POST, app.url("/projects"), project("AGAIN")).await.0, 201);
+}
+
 use common::*;
 use reqwest::Method;
 use serde_json::json;
@@ -57,8 +85,20 @@ async fn features_announcement_and_logo() {
     assert_eq!(r.headers()["content-type"], "image/png");
     assert_eq!(r.bytes().await.unwrap().to_vec(), png);
     assert_eq!(reqwest::get(app.url("/workspace/logo")).await.unwrap().status(), 401, "for the workspace's people");
+    let setup = reqwest::get(app.url("/setup")).await.unwrap().json::<serde_json::Value>().await.unwrap();
+    let branding = &setup["branding"];
+    let me = get(&member, app.url("/me")).await;
+    assert_eq!(branding["name"], me["workspace"]["name"]);
+    assert_eq!(branding["favicon"], me["workspace"]["favicon"]);
+    let favicon = branding["favicon"].as_str().unwrap();
+    assert!(favicon.starts_with("/api/workspace/favicon?v="), "{favicon}");
+    let r = reqwest::get(format!("{}{favicon}", app.base)).await.unwrap();
+    assert_eq!(r.headers()["content-type"], "image/png");
+    assert_eq!(r.bytes().await.unwrap().to_vec(), png);
     assert_eq!(send(&c, Method::DELETE, app.url("/admin/workspace/logo"), serde_json::Value::Null).await.0, 204);
-    assert_eq!(get(&member, app.url("/me")).await["workspace"]["logo"], serde_json::Value::Null);
+    let me = get(&member, app.url("/me")).await;
+    assert_eq!(me["workspace"]["logo"], serde_json::Value::Null);
+    assert_eq!(me["workspace"]["favicon"], "/favicon.svg");
 }
 
 #[tokio::test]

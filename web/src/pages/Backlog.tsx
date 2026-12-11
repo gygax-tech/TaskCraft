@@ -1,5 +1,5 @@
 import { t } from '../i18n'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Search, GripVertical, Ellipsis, Play, Flag, Pencil, Trash, ChevronDown, ChevronRight, Target, Layers, Ban, Lock } from 'lucide-react'
@@ -38,8 +38,19 @@ function BacklogView({ project, data, velocity }: { project: Project; data: Back
   const [text, setText] = useState('')
   const [epic, setEpic] = useState<string | null>(null)
   const [showEpics, setShowEpics] = useState(true)
-  const [drag, setDrag] = useState<Issue | null>(null)
-  const [drop, setDrop] = useState<Drop | null>(null)
+  const [drag, setDragState] = useState<Issue | null>(null)
+  const [drop, setDropState] = useState<Drop | null>(null)
+  // the drag handlers read the refs: a quick drop can come before React has rendered the new state
+  const dragRef = useRef<Issue | null>(null)
+  const dropRef = useRef<Drop | null>(null)
+  const setDrag = (d: Issue | null) => {
+    dragRef.current = d
+    setDragState(d)
+  }
+  const setDrop = (d: Drop | null) => {
+    dropRef.current = d
+    setDropState(d)
+  }
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [editSprint, setEditSprint] = useState<Sprint | 'new' | null>(null)
   const [starting, setStarting] = useState<Sprint | null>(null)
@@ -89,7 +100,7 @@ function BacklogView({ project, data, velocity }: { project: Project; data: Back
 
   const dragProps = (container: string, list: Issue[]) => ({
     onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
-      if (!drag) return
+      if (!dragRef.current) return
       e.preventDefault()
       const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.issue-row')]
       let index = rows.length
@@ -100,13 +111,16 @@ function BacklogView({ project, data, velocity }: { project: Project; data: Back
           break
         }
       }
-      if (!drop || drop.container !== container || drop.index !== index) setDrop({ container, index })
+      const cur = dropRef.current
+      if (!cur || cur.container !== container || cur.index !== index) setDrop({ container, index })
     },
     onDragLeave: (e: React.DragEvent<HTMLDivElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop(null)
     },
     onDrop: (e: React.DragEvent<HTMLDivElement>) => {
       e.preventDefault()
+      const drag = dragRef.current
+      const drop = dropRef.current
       if (drag && drop) {
         const before = list.slice(0, drop.index).filter((i) => i.id !== drag.id).length
         void moveTo(drag, { container, index: before })

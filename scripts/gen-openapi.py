@@ -630,6 +630,8 @@ A_PROVIDER_TYPE = enum("oidc", "github", "ldap", "saml")
 schemas["Me"] = obj(
     {
         "user": null(S("User"), "null when not signed in"),
+        "canCreateProjects": d(boolean, "the caller may create projects, subject to project permissions when cloning"),
+        "adminOnlyProjectCreation": d(boolean, "only workspace admins and owners may create projects"),
         "profile": obj({"title": ntxt("job title"), "locale": ntxt("interface language (null: the workspace default, else the browser's)"), "timezone": ntxt("IANA time zone")}),
         "preferences": d(S("Preferences"), "without the WikiCraft token"),
         "workspace": null(
@@ -654,6 +656,7 @@ schemas["Me"] = obj(
                     "ai": d(boolean, "AI assistance can be used (the server has a model and the workspace hasn't turned it off)"),
                     "aiSetup": null(obj({"provider": enum("anthropic", "openai-compatible"), "model": txt, "local": d(boolean, "the model runs in the server's own network")}), "the AI setup (admins only)"),
                     "logo": null(txt, "the logo's address (/api/workspace/logo?v=…); null: TaskCraft's mark"),
+                    "favicon": d(txt, "the browser icon's address"),
                 },
                 ["id", "name"],
             ),
@@ -769,11 +772,12 @@ schemas["SignInMethods"] = obj(
 schemas["SecurityPolicy"] = obj(
     {
         "requireTwoFactor": enum("off", "admins", "everyone", desc="who must have a second factor (admins: owners and admins)"),
+        "skipSsoMfa": d(boolean, "successful redirect-based SSO sign-ins need no local second factor"),
         "enrolled": arr(uuid, "people with a second factor"),
         "people": obj({"total": num, "enrolled": num}, ["total", "enrolled"], "active people, and how many have a second factor"),
         "admins": obj({"total": num, "enrolled": num}, ["total", "enrolled"], "active owners and admins, and how many have a second factor"),
     },
-    ["requireTwoFactor", "enrolled", "people", "admins"],
+    ["requireTwoFactor", "skipSsoMfa", "enrolled", "people", "admins"],
     "The workspace's two-factor policy and who has a second factor.",
 )
 schemas["Person"] = obj(
@@ -820,8 +824,10 @@ schemas["Team"] = obj(
 
 # --- Auth & account
 op("get", "/setup", "getSetupStatus", "Auth & account", "Whether first-run setup is needed",
-   desc="Also allowed while two-factor setup is required.",
-   res=ok(obj({"needsSetup": d(boolean, "no workspace exists yet"), "mail": d(boolean, "outgoing e-mail is configured")}, ["needsSetup", "mail"])), auth="public")
+    desc="Also allowed while two-factor setup is required.",
+    res=ok(obj({"needsSetup": d(boolean, "no workspace exists yet"), "mail": d(boolean, "outgoing e-mail is configured"),
+                "branding": null(obj({"name": txt, "favicon": txt}, ["name", "favicon"]), "browser branding before sign-in")},
+               ["needsSetup", "mail", "branding"])), auth="public")
 op("post", "/setup", "completeSetup", "Auth & account", "First-run setup: create the workspace and its owner",
    desc="Works once (409 afterwards). Signs the owner in. The password needs at least 8 characters.",
    req=body(obj({
@@ -981,8 +987,10 @@ op("delete", "/me/passkeys/{id}", "deletePasskey", "Security", "Remove a passkey
 op("get", "/admin/security", "getSecurityPolicy", "Security", "The workspace's two-factor policy",
    desc="Workspace admins.", res=ok(S("SecurityPolicy")))
 op("put", "/admin/security", "updateSecurityPolicy", "Security", "Require two-factor authentication",
-   desc="Workspace admins, browser sessions only. People it applies to who have no second factor yet can only set one up (or sign out) until they have; API tokens keep working.",
-   req=body(obj({"requireTwoFactor": enum("off", "admins", "everyone")}, ["requireTwoFactor"])), res=ok(S("SecurityPolicy")), auth="session")
+   desc="Workspace admins, browser sessions only. People it applies to who have no second factor yet can only set one up (or sign out) until they have; API tokens keep working. Disabling the SSO exception ends sessions that skipped local MFA.",
+   req=body(obj({"requireTwoFactor": enum("off", "admins", "everyone"),
+                 "skipSsoMfa": d(boolean, "allow successful redirect-based SSO to skip local MFA; omit to retain the existing value")},
+                ["requireTwoFactor"])), res=ok(S("SecurityPolicy")), auth="session")
 op("post", "/users/{id}/reset-mfa", "resetTwoFactor", "Security", "Reset someone's second factor",
    desc="Workspace admins, browser sessions only; only the owner resets admins. Removes the authenticator app and passkeys, signs the person out everywhere "
         "and deletes their API tokens. Not for yourself (400).",
@@ -1432,7 +1440,7 @@ schemas["CsvImportResult"] = obj(
 op("get", "/projects", "listProjects", "Projects", "Projects the caller can see",
    desc="With counts of open and done issues, the lead and the running sprint; archived projects last.", res=ok(arr(S("Project"))))
 op("post", "/projects", "createProject", "Projects", "Create a project",
-   desc="From a template (scrum, kanban, tracker or business: statuses, issue types, fields, a board, for scrum a first sprint). The caller becomes its admin and stars it. Guests can't create projects.",
+   desc="From a template (scrum, kanban, tracker or business: statuses, issue types, fields, a board, for scrum a first sprint). The caller becomes its admin and stars it. Guests can't create projects. A workspace may limit project creation to its admins and owners.",
    req=body(S("NewProject")), res=created(obj({"id": uuid, "key": txt}, ["id", "key"])), err="409")
 op("get", "/projects/{key}", "getProject", "Projects", "A project with its configuration",
    desc="Statuses, issue types, versions, components, custom fields, open sprints, boards and allowed transitions.", res=ok(S("ProjectDetail")))
@@ -1648,7 +1656,7 @@ op("get", "/projects/{key}/export", "exportProject", "Projects", "Export a proje
    "and the files as files/<attachment id>; another TaskCraft imports it with POST /admin/backup-imports. People are matched by e-mail address there. Not the trash.",
    auth="session", res=raw("application/zip", "KEY-yyyy-mm-dd.taskcraft.zip (attachment)"))
 op("post", "/projects/{key}/clone", "cloneProject", "Projects", "Clone a project",
-   desc="Project admins. A new project with this one's configuration: description, workflow (statuses in their order, allowed moves), issue types, "
+   desc="Project admins who are allowed to create projects in the workspace. A new project with this one's configuration: description, workflow (statuses in their order, allowed moves), issue types, "
    "custom fields with their choices, resolutions, components, releases, sprints, icon, colour and settings such as estimation and the default assignee. "
    "With `issues` its issues come along too — with their history, comments, time logs, files, watchers, links between them, sub-tasks and tests — as new "
    "issues of the copy (the originals keep their keys). The caller becomes the copy's admin.",
@@ -3420,6 +3428,7 @@ op("put", "/admin/workspace", "updateWorkspace", "Administration", "Rename the w
    desc="Workspace admins. Only the fields sent change.",
    req=body(obj({
        "name": d(txt, "the workspace's name (empty: unchanged)"),
+       "adminOnlyProjectCreation": d(boolean, "restrict creating and cloning projects to workspace admins and owners (default false)"),
        "accentColor": null(txt, "#rrggbb (null: the built-in colour)"),
        "defaultLanguage": null(txt, "interface language for people who haven't picked one: en, de, fr or it (null: the browser's)"),
        "weekStart": null(enum("monday", "sunday"), "first day of the week in calendars (default monday)"),
@@ -3458,7 +3467,10 @@ op("put", "/admin/workspace/logo", "putWorkspaceLogo", "Administration", "Set th
 op("delete", "/admin/workspace/logo", "deleteWorkspaceLogo", "Administration", "Remove the logo (TaskCraft's mark again)",
    desc="Workspace admins, in the browser.", auth="session", res=NO)
 op("get", "/workspace/logo", "getWorkspaceLogo", "Administration", "The workspace's logo",
-   desc="Anyone in the workspace (404 without one).", res=raw("image/png", "the image (or JPEG, GIF, WebP)"))
+    desc="Anyone in the workspace (404 without one).", res=raw("image/png", "the image (or JPEG, GIF, WebP)"))
+op("get", "/workspace/favicon", "getWorkspaceFavicon", "Administration", "The workspace's browser icon",
+   desc="Public, including before sign-in. Without an uploaded logo, redirects to TaskCraft's default icon.", auth="public",
+   res={**raw("image/png", "the image (or JPEG, GIF, WebP)"), **redirect("Default favicon", "307")})
 # ---- test management ----
 T_RESULT = enum("untested", "passed", "failed", "blocked", "skipped")
 T_PRIORITY = enum("low", "medium", "high", "critical")

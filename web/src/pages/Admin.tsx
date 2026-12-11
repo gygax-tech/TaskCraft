@@ -243,13 +243,17 @@ function WorkspaceForm({ me }: { me: Me }) {
   const [weekStart, setWeekStart] = useState<'monday' | 'sunday'>(ws.weekStart === 'sunday' ? 'sunday' : 'monday')
   const [tz, setTz] = useState(ws.timeZone ?? '')
   const [dateFormat, setDateFormat] = useState<string>(ws.dateFormat ?? '')
+  const [projectCreationOverride, setProjectCreationOverride] = useState<boolean | null>(null)
   const zones = useMemo(() => timeZones(ws.timeZone ?? ''), [ws.timeZone])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const accentOk = !accent || HEX.test(accent)
+  const projectCreationRestricted = me.adminOnlyProjectCreation ?? false
+  const adminOnlyProjectCreation = projectCreationOverride ?? projectCreationRestricted
+  const projectCreationChanged = adminOnlyProjectCreation !== projectCreationRestricted
   const dirty =
     name.trim() !== ws.name || accent !== (ws.accentColor ?? '') || lang !== (ws.defaultLanguage ?? '') || weekStart !== (ws.weekStart === 'sunday' ? 'sunday' : 'monday') ||
-    tz !== (ws.timeZone ?? '') || dateFormat !== (ws.dateFormat ?? '')
+    tz !== (ws.timeZone ?? '') || dateFormat !== (ws.dateFormat ?? '') || projectCreationChanged
   const save = async (e: FormEvent) => {
     e.preventDefault()
     if (!name.trim()) return setErr(t('The workspace needs a name.'))
@@ -257,8 +261,12 @@ function WorkspaceForm({ me }: { me: Me }) {
     setBusy(true)
     setErr('')
     try {
-      await api.put('/admin/workspace', { name: name.trim(), accentColor: accent ? accent.toLowerCase() : null, defaultLanguage: lang || null, weekStart, timeZone: tz || null, dateFormat: dateFormat || null })
-      await qc.invalidateQueries({ queryKey: ['me'] })
+      await api.put('/admin/workspace', {
+        name: name.trim(), accentColor: accent ? accent.toLowerCase() : null, defaultLanguage: lang || null, weekStart, timeZone: tz || null, dateFormat: dateFormat || null,
+        ...(projectCreationChanged ? { adminOnlyProjectCreation } : {}),
+      })
+      await Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['setup'] })])
+      setProjectCreationOverride(null)
       toast(t('Workspace settings saved'))
     } catch (e) {
       setErr((e as Error).message)
@@ -325,6 +333,12 @@ function WorkspaceForm({ me }: { me: Me }) {
             <option value="ymd">{t('Year-month-day (2026-11-13 14:30)')}</option>
           </select>
         </div>
+        <div className="field">
+          <label className="row small">
+            <input type="checkbox" checked={adminOnlyProjectCreation} onChange={(e) => setProjectCreationOverride(e.target.checked === projectCreationRestricted ? null : e.target.checked)} />
+            {t('Only workspace admins can create or clone projects')}
+          </label>
+        </div>
       </div>
       <div className="adm-card-foot">
         {err && <span className="error-text adm-foot-msg" role="alert">{err}</span>}
@@ -350,7 +364,7 @@ function LogoCard({ me }: { me: Me }) {
     try {
       const r = await fetch('/api/admin/workspace/logo', { method: 'PUT', headers: { 'x-taskcraft': '1', 'content-type': f.type }, body: f })
       if (!r.ok) throw new Error((await r.json().catch(() => null))?.message ?? r.statusText)
-      await qc.invalidateQueries({ queryKey: ['me'] })
+      await Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['setup'] })])
       toast(t('Logo saved'))
     } catch (e) {
       setErr((e as Error).message)
@@ -362,7 +376,7 @@ function LogoCard({ me }: { me: Me }) {
     setBusy(true)
     try {
       await api.del('/admin/workspace/logo')
-      await qc.invalidateQueries({ queryKey: ['me'] })
+      await Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['setup'] })])
       toast(t('Logo removed'))
     } finally {
       setBusy(false)

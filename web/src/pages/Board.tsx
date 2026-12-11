@@ -1,6 +1,6 @@
 import { t } from '../i18n'
 import { useTransition } from '../components/Transition'
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Search, Rows3, ChevronDown, ChevronRight, Flag, Target, Kanban } from 'lucide-react'
@@ -68,7 +68,13 @@ function BoardView({ project, data, quick, setQuick, onBoard, onSprint }: { proj
   const [people, setPeople] = useState<string[]>([])
   const [lanes, setLanes] = useState<string>(cfg.swimlanes ?? 'none')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
-  const [drag, setDrag] = useState<{ id: string } | null>(null)
+  const [drag, setDragState] = useState<{ id: string } | null>(null)
+  // the drag handlers read the ref: a quick drop can come before React has rendered the new state
+  const dragRef = useRef<{ id: string } | null>(null)
+  const setDrag = (d: { id: string } | null) => {
+    dragRef.current = d
+    setDragState(d)
+  }
   const [over, setOver] = useState<{ col: string; lane: string; index: number } | null>(null)
   const [completing, setCompleting] = useState(false)
   const [adding, setAdding] = useState<string | null>(null)
@@ -251,7 +257,7 @@ function BoardView({ project, data, quick, setQuick, onBoard, onSprint }: { proj
                   <div
                     className={`column-body ${isOver ? 'drop' : ''}`}
                     onDragOver={(e) => {
-                      if (!drag) return
+                      if (!dragRef.current) return
                       e.preventDefault()
                       const cards = [...e.currentTarget.querySelectorAll<HTMLElement>('.issue-card')]
                       let index = cards.length
@@ -269,7 +275,7 @@ function BoardView({ project, data, quick, setQuick, onBoard, onSprint }: { proj
                     }}
                     onDrop={(e) => {
                       e.preventDefault()
-                      const issue = data.issues.find((i) => i.id === drag?.id)
+                      const issue = data.issues.find((i) => i.id === dragRef.current?.id)
                       const idx = over?.index ?? colIssues.length
                       setOver(null)
                       setDrag(null)

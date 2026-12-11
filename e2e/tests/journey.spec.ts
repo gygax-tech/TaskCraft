@@ -294,7 +294,7 @@ test('service desk: a public request form, the portal, answers both ways', async
   await a11y(p)
   await p.goto(await signInLink(email))
   await p.getByRole('button', { name: 'Continue' }).click()
-  await expect(p.getByRole('heading', { name: 'Your requests', level: 1 })).toBeVisible()
+  await expect(p.getByRole('heading', { name: 'My requests', level: 1 })).toBeVisible()
   await a11y(p)
   await p.getByRole('link', { name: /The invoice shows the wrong address/ }).click()
   await expect(p.getByRole('heading', { name: 'The invoice shows the wrong address', level: 1 })).toBeVisible()
@@ -408,7 +408,7 @@ test('approvals: a status waits for a decision', async ({ page }) => {
   // it waits on the start page; the issue shows who is asked and takes the decision
   await page.goto('/')
   const waiting = page.locator('.ap-home')
-  await expect(waiting.getByRole('heading', { name: 'Waiting for your approval' })).toBeVisible()
+  await expect(waiting.getByRole('heading', { name: 'Waiting for my approval' })).toBeVisible()
   await waiting.getByText('Rotate the backup keys').click()
   const panel = page.locator('.ap-panel')
   await expect(panel.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible()

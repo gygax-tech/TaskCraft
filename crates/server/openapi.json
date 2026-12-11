@@ -5412,11 +5412,31 @@
           "mail": {
            "type": "boolean",
            "description": "outgoing e-mail is configured"
+          },
+          "branding": {
+           "type": [
+            "object",
+            "null"
+           ],
+           "properties": {
+            "name": {
+             "type": "string"
+            },
+            "favicon": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "name",
+            "favicon"
+           ],
+           "description": "browser branding before sign-in"
           }
          },
          "required": [
           "needsSetup",
-          "mail"
+          "mail",
+          "branding"
          ]
         }
        }
@@ -7940,7 +7960,7 @@
     ],
     "summary": "Require two-factor authentication",
     "operationId": "updateSecurityPolicy",
-    "description": "Workspace admins, browser sessions only. People it applies to who have no second factor yet can only set one up (or sign out) until they have; API tokens keep working.",
+    "description": "Workspace admins, browser sessions only. People it applies to who have no second factor yet can only set one up (or sign out) until they have; API tokens keep working. Disabling the SSO exception ends sessions that skipped local MFA.",
     "requestBody": {
      "required": true,
      "content": {
@@ -7955,6 +7975,10 @@
            "admins",
            "everyone"
           ]
+         },
+         "skipSsoMfa": {
+          "type": "boolean",
+          "description": "allow successful redirect-based SSO to skip local MFA; omit to retain the existing value"
          }
         },
         "required": [
@@ -9644,7 +9668,7 @@
     ],
     "summary": "Create a project",
     "operationId": "createProject",
-    "description": "From a template (scrum, kanban, tracker or business: statuses, issue types, fields, a board, for scrum a first sprint). The caller becomes its admin and stars it. Guests can't create projects.",
+    "description": "From a template (scrum, kanban, tracker or business: statuses, issue types, fields, a board, for scrum a first sprint). The caller becomes its admin and stars it. Guests can't create projects. A workspace may limit project creation to its admins and owners.",
     "requestBody": {
      "required": true,
      "content": {
@@ -10108,7 +10132,7 @@
     ],
     "summary": "Clone a project",
     "operationId": "cloneProject",
-    "description": "Project admins. A new project with this one's configuration: description, workflow (statuses in their order, allowed moves), issue types, custom fields with their choices, resolutions, components, releases, sprints, icon, colour and settings such as estimation and the default assignee. With `issues` its issues come along too — with their history, comments, time logs, files, watchers, links between them, sub-tasks and tests — as new issues of the copy (the originals keep their keys). The caller becomes the copy's admin.",
+    "description": "Project admins who are allowed to create projects in the workspace. A new project with this one's configuration: description, workflow (statuses in their order, allowed moves), issue types, custom fields with their choices, resolutions, components, releases, sprints, icon, colour and settings such as estimation and the default assignee. With `issues` its issues come along too — with their history, comments, time logs, files, watchers, links between them, sub-tasks and tests — as new issues of the copy (the originals keep their keys). The caller becomes the copy's admin.",
     "parameters": [
      {
       "name": "key",
@@ -23621,6 +23645,10 @@
           "type": "string",
           "description": "the workspace's name (empty: unchanged)"
          },
+         "adminOnlyProjectCreation": {
+          "type": "boolean",
+          "description": "restrict creating and cloning projects to workspace admins and owners (default false)"
+         },
          "accentColor": {
           "type": [
            "string",
@@ -23934,6 +23962,43 @@
       "$ref": "#/components/responses/Forbidden"
      }
     }
+   }
+  },
+  "/workspace/favicon": {
+   "get": {
+    "tags": [
+     "Administration"
+    ],
+    "summary": "The workspace's browser icon",
+    "operationId": "getWorkspaceFavicon",
+    "description": "Public, including before sign-in. Without an uploaded logo, redirects to TaskCraft's default icon.",
+    "responses": {
+     "200": {
+      "description": "the image (or JPEG, GIF, WebP)",
+      "content": {
+       "image/png": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "307": {
+      "description": "Default favicon",
+      "headers": {
+       "Location": {
+        "schema": {
+         "type": "string"
+        },
+        "description": "where the browser goes next"
+       }
+      }
+     }
+    },
+    "security": [
+     {}
+    ]
    }
   },
   "/admin/agents": {
@@ -28426,6 +28491,14 @@
       ],
       "description": "null when not signed in"
      },
+     "canCreateProjects": {
+      "type": "boolean",
+      "description": "the caller may create projects, subject to project permissions when cloning"
+     },
+     "adminOnlyProjectCreation": {
+      "type": "boolean",
+      "description": "only workspace admins and owners may create projects"
+     },
      "profile": {
       "type": "object",
       "properties": {
@@ -28647,6 +28720,10 @@
          "null"
         ],
         "description": "the logo's address (/api/workspace/logo?v=…); null: TaskCraft's mark"
+       },
+       "favicon": {
+        "type": "string",
+        "description": "the browser icon's address"
        }
       },
       "required": [
@@ -29120,6 +29197,10 @@
       ],
       "description": "who must have a second factor (admins: owners and admins)"
      },
+     "skipSsoMfa": {
+      "type": "boolean",
+      "description": "successful redirect-based SSO sign-ins need no local second factor"
+     },
      "enrolled": {
       "type": "array",
       "items": {
@@ -29163,6 +29244,7 @@
     },
     "required": [
      "requireTwoFactor",
+     "skipSsoMfa",
      "enrolled",
      "people",
      "admins"

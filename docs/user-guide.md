@@ -16,7 +16,7 @@ staying informed. Administrators find the setup in the [admin guide](admin-guide
 
 ## Getting around
 
-**Your work** (the start page) gathers what's yours: issues assigned to you that aren't done, what
+**My work** (the start page) gathers what's yours: issues assigned to you that aren't done, what
 you reported, what you finished this week, what changed on issues you watch, the issues you
 opened last, and the time you logged this week.
 
@@ -235,7 +235,7 @@ by hand, and moving it anywhere else withdraws the request.
 
 When it's your turn, the issue offers **Approve** and **Reject** (a comment lands in the
 history), and *Hand over to…* passes your decision to a colleague. Everything that waits for you
-is on the start page under *Waiting for your approval*, or search `approver = me()`. The button
+is on the start page under *Waiting for my approval*, or search `approver = me()`. The button
 in the e-mail opens a page that asks again before anything is decided. If you're away with a
 substitute (*Time off*), they're asked as well. Whoever asked hears how it ended; by default
 they can't approve their own request. Useful searches: `approval = pending`,
@@ -275,7 +275,7 @@ and mute the kinds you don't want.
 - **API tokens** for scripts and assistants (read-only or read/write); see the API section of the
   README and the built-in API reference.
 - **WikiCraft**: connect your own WikiCraft account to see page titles you have access to.
-- **Your data**: download everything TaskCraft keeps about you as JSON.
+- **My data**: download everything TaskCraft keeps about you as JSON.
 
 ## The command line
 
